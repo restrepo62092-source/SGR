@@ -1,0 +1,6 @@
+{
+  "name": "SGR-Control Pro",
+  "description": "Plataforma ejecutiva GovTech de gobernanza, cumplimiento normativo y control financiero por Valor Ganado (EVM) para proyectos SGR y PGN en Colombia.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
