@@ -1,99 +1,74 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { BookOpen, Send, X } from 'lucide-react';
-import { ChatMessage, Project, Role } from '../shared/types';
-import { askAssistant } from '../lib/api';
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  Bot,
+  Send,
+  X,
+  AlertTriangle,
+  BookOpen,
+  FileWarning,
+  ShieldAlert,
+  Loader2,
+  Sparkles,
+} from 'lucide-react';
+import type { ChatMessage, RagCitation } from '../shared/types';
+import { askNormativeAssistant } from '../lib/api';
 
 interface AssistantPanelProps {
   open: boolean;
   onClose: () => void;
-  role: Role;
-  project?: Project;
+  projectSnapshot: Record<string, unknown> | null;
+  projectLabel?: string;
+  strictMode?: boolean;
+  seedPrompt?: string;
+  onConsumeSeedPrompt?: () => void;
 }
 
-const QUICK_PROMPTS = [
-  '¿Cuándo aplica la liberación automática de 6 meses?',
-  '¿Cómo se clasifica TCPI = 1.02 en SGR-Control Pro?',
-  '¿Por qué EVM se calcula solo sobre ac_devengado_obra?',
-  '¿Qué artículos del Acuerdo Único CR están pendientes de verificación 2025?',
-  '¿Por qué el Manual MGA 2015 es borrador no definitivo?',
+const SUGGESTED_QUESTIONS = [
+  '¿Cuáles son las condiciones de la prórroga de 6 meses antes de liberar recursos SGR?',
+  '¿Cuál es la base legal para el tope del 50% en anticipos y adiciones?',
+  '¿Cómo opera el bloqueo por concepto desfavorable de interventoría?',
+  '¿Qué exige el corte mensual de los 15 primeros días en SSEC/GESPROY?',
 ];
 
-function renderSafeInline(text: string): ReactNode[] {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-  return parts.map((part, idx) => {
-    if (part.startsWith('**') && part.endsWith('**')) {
-      return (
-        <strong key={idx} className="font-semibold text-slate-900 dark:text-slate-100">
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-    if (part.startsWith('`') && part.endsWith('`')) {
-      return (
-        <code
-          key={idx}
-          className="rounded bg-slate-200/70 px-1 py-0.5 font-mono text-[11px] text-slate-800 dark:bg-slate-700 dark:text-slate-100"
-        >
-          {part.slice(1, -1)}
-        </code>
-      );
-    }
-    return <span key={idx}>{part}</span>;
-  });
-}
-
-function SafeMessageBody({ content }: { content: string }) {
-  const lines = content.split('\n');
-  return (
-    <div className="space-y-1.5 text-xs leading-relaxed">
-      {lines.map((rawLine, idx) => {
-        const line = rawLine.trim();
-        if (!line) return <div key={idx} className="h-1" />;
-        if (line.startsWith('- ') || line.startsWith('* ')) {
-          return (
-            <div key={idx} className="flex items-start gap-2 pl-1">
-              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-800 dark:bg-blue-400" />
-              <span>{renderSafeInline(line.slice(2))}</span>
-            </div>
-          );
-        }
-        if (line.startsWith('### ') || line.startsWith('## ')) {
-          return (
-            <p key={idx} className="pt-1 font-semibold text-slate-900 dark:text-slate-100">
-              {renderSafeInline(line.replace(/^#{2,3}\s+/, ''))}
-            </p>
-          );
-        }
-        return <p key={idx}>{renderSafeInline(line)}</p>;
-      })}
-    </div>
-  );
-}
-
-export default function AssistantPanel({ open, onClose, role, project }: AssistantPanelProps) {
+export const AssistantPanel: React.FC<AssistantPanelProps> = ({
+  open,
+  onClose,
+  projectSnapshot,
+  projectLabel,
+  strictMode = false,
+  seedPrompt,
+  onConsumeSeedPrompt,
+}) => {
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
       role: 'assistant',
       timestamp: new Date().toISOString(),
       content:
-        'Consultorio normativo fundamentado exclusivamente en `/docs/reglas_sgr.md` (v2.0, corte 2026-12-28). Recuerde que los artículos del Acuerdo Único CR (4.2.3, 4.2.4, 4.4.3) llevan etiqueta **[PENDIENTE VERIFICACIÓN 2025]**, el Manual MGA 2015 es un borrador preliminar y PMBOK 6.ª ed. Sec. 7.4.2.2 es referencia técnica no legal.',
+        'Soy el asistente normativo de SGR-Control Pro. Respondo con base en el corpus documental local indexado (corte normativo 2025-07-15) y el snapshot del proyecto seleccionado. Este módulo no mantiene sincronización en vivo con el Diario Oficial ni con SUIN-Juriscol; verifique siempre la vigencia posterior de normas en fuentes oficiales.',
     },
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (open) {
-      bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+      endRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages, open]);
 
+  useEffect(() => {
+    if (open && seedPrompt) {
+      setInput(seedPrompt);
+      onConsumeSeedPrompt?.();
+    }
+  }, [open, seedPrompt, onConsumeSeedPrompt]);
+
   if (!open) return null;
 
-  const sendQuestion = async (rawQuestion: string) => {
-    const question = rawQuestion.trim();
+  const handleSend = async (rawQuestion?: string) => {
+    const question = (rawQuestion ?? input).trim();
     if (!question || loading) return;
 
     const userMsg: ChatMessage = {
@@ -102,43 +77,37 @@ export default function AssistantPanel({ open, onClose, role, project }: Assista
       content: question,
       timestamp: new Date().toISOString(),
     };
-    const nextHistory = [...messages, userMsg]
-      .filter((m) => m.id !== 'welcome')
-      .map((m) => ({ role: m.role, content: m.content }));
-
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
     setLoading(true);
 
     try {
-      const res = await askAssistant(role, {
+      const result = await askNormativeAssistant({
         question,
-        projectId: project?.id,
-        history: nextHistory,
+        projectSnapshot,
+        strictMode,
       });
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          role: 'assistant',
-          content: res.answer,
-          timestamp: new Date().toISOString(),
-        },
-      ]);
+
+      const assistantMsg: ChatMessage = {
+        id: `a-${Date.now()}`,
+        role: 'assistant',
+        content: result.answer,
+        timestamp: new Date().toISOString(),
+        citations: result.citations,
+        retrievalMode: result.retrievalMode,
+      };
+      setMessages((prev) => [...prev, assistantMsg]);
     } catch (err) {
-      const status = (err as { status?: number })?.status;
-      const msg =
-        status === 503
-          ? 'El Asistente Normativo no está disponible en este momento porque la clave del servidor no está configurada. Las reglas EVM y de cumplimiento continúan operando localmente.'
-          : err instanceof Error
-            ? err.message
-            : 'No fue posible consultar el asistente normativo.';
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'No fue posible consultar el asistente normativo.';
       setMessages((prev) => [
         ...prev,
         {
           id: `e-${Date.now()}`,
           role: 'assistant',
-          content: msg,
+          content: message,
           timestamp: new Date().toISOString(),
           isError: true,
         },
@@ -148,111 +117,206 @@ export default function AssistantPanel({ open, onClose, role, project }: Assista
     }
   };
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    await sendQuestion(input);
-  };
-
   return (
-    <aside
-      aria-label="Asistente Normativo"
-      className="fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900"
-    >
-      <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800">
-        <div className="flex items-center gap-2">
-          <BookOpen className="h-4 w-4 text-blue-900 dark:text-blue-400" />
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Asistente Normativo (RAG)
-            </h2>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              {project ? `Contexto: BPIN ${project.codigo_bpin}` : 'Contexto general del portafolio'}
+    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[1px]">
+      <aside
+        className="flex h-full w-full max-w-lg flex-col border-l border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+        aria-label="Asistente Normativo RAG"
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-slate-200 bg-slate-900 px-4 py-3 text-white dark:border-slate-700 dark:bg-slate-950">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-800">
+              <Bot className="h-4 w-4 text-blue-100" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold leading-tight">
+                Asistente Normativo RAG Local
+              </h2>
+              <p className="text-[11px] text-slate-300">
+                Corte corpus: 2025-07-15 · Sin Diario Oficial en vivo
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-md p-1.5 text-slate-300 transition hover:bg-slate-800 hover:text-white"
+            aria-label="Cerrar asistente"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Context Bar */}
+        <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-[11px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <p className="leading-snug">
+              Recuperación sobre PDFs locales y{' '}
+              <span className="font-mono">docs/reglas_sgr.md</span>.{' '}
+              <strong>Sin sincronización en vivo</strong> con Diario Oficial ni
+              SUIN-Juriscol.
+              {projectLabel ? (
+                <span className="block text-slate-700 dark:text-slate-300">
+                  Contexto activo: <strong>{projectLabel}</strong>
+                </span>
+              ) : null}
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Cerrar asistente"
-          className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
 
-      <div className="border-b border-slate-100 bg-slate-50 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-900/60">
-        <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-          Consultas rápidas
-        </p>
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
-          {QUICK_PROMPTS.map((q) => (
-            <button
-              key={q}
-              type="button"
-              disabled={loading}
-              onClick={() => sendQuestion(q)}
-              className="rounded border border-slate-200 bg-white px-2 py-1 text-left text-[11px] text-slate-700 transition hover:border-blue-300 hover:text-blue-900 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-blue-600"
+        {/* Messages */}
+        <div className="flex-1 space-y-4 overflow-y-auto bg-slate-50 p-4 dark:bg-slate-900/60">
+          {messages.map((msg) => (
+            <div
+              key={msg.id}
+              className={`flex flex-col ${
+                msg.role === 'user' ? 'items-end' : 'items-start'
+              }`}
             >
-              {q}
-            </button>
-          ))}
-        </div>
-      </div>
+              <div
+                className={`max-w-[92%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed shadow-sm ${
+                  msg.role === 'user'
+                    ? 'bg-blue-900 text-white dark:bg-blue-800'
+                    : msg.isError
+                      ? 'border border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950/50 dark:text-red-200'
+                      : 'border border-slate-200 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'
+                }`}
+              >
+                <p className="whitespace-pre-wrap">{msg.content}</p>
 
-      <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
-        {messages.map((m) => (
-          <div
-            key={m.id}
-            className={`rounded-lg border px-3 py-2.5 ${
-              m.role === 'user'
-                ? 'ml-8 border-blue-200 bg-blue-50 text-slate-900 dark:border-blue-900 dark:bg-blue-950/50 dark:text-slate-100'
-                : m.isError
-                  ? 'mr-6 border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200'
-                  : 'mr-6 border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-800 dark:bg-slate-800/70 dark:text-slate-200'
-            }`}
-          >
-            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-              {m.role === 'user' ? 'Consulta' : 'SGR-Control Pro · Base Normativa'}
+                {msg.retrievalMode && (
+                  <div className="mt-2 flex items-center gap-1.5 border-t border-slate-200/70 pt-2 text-[10px] font-medium text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                    <Sparkles className="h-3 w-3" />
+                    <span>
+                      Modo:{' '}
+                      {msg.retrievalMode === 'HYBRID_EMBEDDING'
+                        ? 'Híbrido (Embeddings + Léxico)'
+                        : 'Búsqueda léxica local (sin embeddings)'}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {msg.citations && msg.citations.length > 0 && (
+                <div className="mt-2 w-[92%] space-y-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    <BookOpen className="h-3.5 w-3.5" />
+                    Citas verificadas del corpus ({msg.citations.length})
+                  </div>
+                  {msg.citations.map((cit: RagCitation) => (
+                    <div
+                      key={cit.chunk_id}
+                      className="rounded-lg border border-slate-200 bg-white p-2.5 text-xs shadow-sm dark:border-slate-700 dark:bg-slate-800"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="font-semibold text-slate-900 dark:text-slate-100">
+                          {cit.doc}
+                        </span>
+                        <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                          {cit.article}
+                          {cit.page ? ` · pág. ${cit.page}` : ''}
+                        </span>
+                      </div>
+
+                      {(cit.pending_2025 || cit.is_draft_warning) && (
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {cit.pending_2025 && (
+                            <span className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200">
+                              <ShieldAlert className="h-3 w-3" />
+                              PENDIENTE VERIFICACIÓN 2025
+                            </span>
+                          )}
+                          {cit.is_draft_warning && (
+                            <span className="inline-flex items-center gap-1 rounded border border-orange-300 bg-orange-50 px-1.5 py-0.5 text-[10px] font-semibold text-orange-800 dark:border-orange-700 dark:bg-orange-950/60 dark:text-orange-200">
+                              <FileWarning className="h-3 w-3" />
+                              BORRADOR (MGA julio 2015)
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <blockquote className="mt-1.5 border-l-2 border-blue-800/40 pl-2 text-[11px] italic text-slate-600 dark:border-blue-400/50 dark:text-slate-300">
+                        “{cit.verbatim_quote}”
+                      </blockquote>
+                      <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400">
+                        <span>
+                          Versión {cit.version} · Corte {cit.cutoff_date}
+                        </span>
+                        <span>Relevancia: {(cit.score * 100).toFixed(0)}%</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-            <SafeMessageBody content={m.content} />
-          </div>
-        ))}
-        {loading && (
-          <div className="mr-6 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-800/70 dark:text-slate-400">
-            Consultando reglas normativas...
+          ))}
+
+          {loading && (
+            <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              <Loader2 className="h-4 w-4 animate-spin text-blue-800 dark:text-blue-400" />
+              Consultando fragmentos indexados y redactando respuesta…
+            </div>
+          )}
+          <div ref={endRef} />
+        </div>
+
+        {/* Suggestions */}
+        {messages.length <= 2 && (
+          <div className="border-t border-slate-200 bg-white px-4 py-2.5 dark:border-slate-700 dark:bg-slate-900">
+            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+              Consultas frecuentes
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {SUGGESTED_QUESTIONS.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => handleSend(q)}
+                  disabled={loading}
+                  className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-left text-[11px] text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-900 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-700 dark:hover:bg-blue-950/50"
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
           </div>
         )}
-        <div ref={bottomRef} />
-      </div>
 
-      <form
-        onSubmit={handleSubmit}
-        className="border-t border-slate-200 p-3 dark:border-slate-800"
-      >
-        <div className="flex items-end gap-2">
-          <textarea
-            rows={2}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                void sendQuestion(input);
-              }
-            }}
-            placeholder="Escriba su consulta sobre plazos, EVM o normativa SGR..."
-            className="flex-1 resize-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-          />
-          <button
-            type="submit"
-            disabled={loading || !input.trim()}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-blue-900 text-white hover:bg-blue-800 disabled:opacity-50 dark:bg-blue-700 dark:hover:bg-blue-600"
-            aria-label="Enviar consulta"
-          >
-            <Send className="h-4 w-4" />
-          </button>
-        </div>
-      </form>
-    </aside>
+        {/* Composer */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSend();
+          }}
+          className="border-t border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900"
+        >
+          <div className="flex items-end gap-2">
+            <textarea
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  handleSend();
+                }
+              }}
+              rows={2}
+              placeholder="Ej.: ¿Cómo se calcula el tope de adiciones en SMMLV?"
+              className="flex-1 resize-none rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-800/20 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            />
+            <button
+              type="submit"
+              disabled={loading || !input.trim()}
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-blue-900 px-3.5 text-sm font-medium text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Send className="h-4 w-4" />
+              <span className="hidden sm:inline">Consultar</span>
+            </button>
+          </div>
+        </form>
+      </aside>
+    </div>
   );
-}
+};

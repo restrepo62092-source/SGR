@@ -41,7 +41,7 @@ A la fecha de corte (`2026-12-28`), el plazo transitorio de migración hacia la 
 | **Aceptación de designación como ejecutor** | `15` días | `CALENDARIO` | Comunicación formal de designación por OCAD/entidad | Sin aceptación no inicia ejecución | Acuerdo Único CR (act. 15-Jul-2025), Art. 4.4.4 |
 | **Liberación automática de recursos (plazo fatal)** | `6` meses | `CALENDARIO` | **Publicación** del acto administrativo de aprobación (regla anti-retraso abajo) | Liberación automática si no se cumplen requisitos previos al inicio y apertura de contratación. **Acreditación de apertura: prevalece SECOP sobre aplicativo DNP** | Ley 2056 de 2020, Art. 37; Decreto 1821 de 2020, Art. 1.2.1.2.22; Acuerdo Único CR, Arts. 4.5.2.1–4.5.2.8 |
 | **Regla anti-retraso de publicación del acto de aprobación** | `10` días | `HABIL` | **`fecha_firma_acto`** de aprobación | Si `fecha_publicacion_acto` supera `fecha_firma_acto + 10 d.h.`, el reloj de los 6 meses debe alertar sobre incumplimiento y **guardar ambas fechas** para auditoría | Decreto 1821 de 2020, Art. 1.2.1.2.30 |
-| **Prórroga al plazo de liberación automática** | Hasta `12` meses adicionales | `CALENDARIO` | Solicitud motivada **antes** del vencimiento de los 6 meses iniciales | **Suspende** el reloj mientras se tramita y **reanuda** el saldo restante si se niega | Acuerdo Único CR (act. 15-Jul-2025), Art. 4.5.2.7 |
+| **Prórroga al plazo de liberación automática** | Hasta `12` meses adicionales | `CALENDARIO` | Solicitud motivada **antes** del vencimiento de los 6 meses iniciales | **Suspende** el reloj mientras se tramita y **reanuda** el saldo restante si se niega `[PENDIENTE VERIFICACIÓN 2025]` | Acuerdo Único CR (act. 15-Jul-2025), Art. 4.5.2.7 |
 | **Decisión sobre solicitud de prórroga** | `30` días | `CALENDARIO` | Radicación de la solicitud de prórroga | Resuelve OCAD o entidad que aprobó | Acuerdo Único CR (act. 15-Jul-2025), Art. 4.5.2.7 |
 | **Cargue de acto de prórroga / liberación en plataforma** | `10` días (`3` d.h. para actos de liberación) | `HABIL` | Expedición del acto administrativo | Actualización obligatoria en PIIP/SSEC | Acuerdo Único CR (act. 15-Jul-2025), Arts. 4.5.2.1 (`3 d.h.`) y 4.5.2.7 (`10 d.h.`) |
 | **Devolución de solicitud de ajuste por incompletitud** | `3` días | `HABIL` | Radicación de ajuste en plataforma | Se devuelve con observaciones específicas | Acuerdo Único CR (act. 15-Jul-2025), Art. 4.5.1.1 |
@@ -51,7 +51,7 @@ A la fecha de corte (`2026-12-28`), el plazo transitorio de migración hacia la 
 | **Cierre presupuestal nuevo bienio (Entidades no territoriales)** | Primeros `10` días | `HABIL` / `CALENDARIO` según acto | Inicio del nuevo bienio SGR | Resolución de incorporación saldos no ejecutados | Decreto 1821 de 2020, Art. 2.1.1.7.3 |
 | **Cierre del proyecto de inversión SGR** | `6` meses | `CALENDARIO` | Terminación física de actividades del proyecto | Acto administrativo de cierre reportado a OCAD y SSEC | Decreto 1082 de 2015, Art. 2.2.4.2.6.1 |
 
-> **Nota sobre `tipo_dia_corte_mensual`:** Como el Decreto 1082 de 2015 (Arts. 2.2.4.2.1.4 y 2.2.4.2.4.1 Par.) señala *"dentro de los 15 primeros días de cada mes"* sin calificar explícitamente si son calendario o hábiles, **SGR-Control Pro** adopta **`CALENDARIO`** como valor por defecto (criterio más conservador y seguro frente a suspensiones preventivas de giro en SPGR). El parámetro permanece editable en `system_config.tipo_dia_corte_mensual: 'CALENDARIO' | 'HABIL'` para ajustarse a cualquier circular interpretativa del DNP.
+> **Nota sobre `tipo_dia_corte_mensual`:** Como el Decreto 1082 de 2015 (Arts. 2.2.4.2.1.4 y 2.2.4.2.4.1 Par.) señala *"dentro de los 15 primeros días de cada mes"* sin calificar explícitamente si son calendario o hábiles, **SGR-Control Pro** adopta **`CALENDARIO`** como valor por defecto (criterio más conservador y seguro frente a suspensiones preventivas de giro en SPGR). El parámetro permanece editable en `system_config.tipo_dia_corte_mensual: 'CALENDARIO' | 'HABIL'` para ajustarse a cualquier circular interpretativa del DNP. Asimismo, la redacción literal en el Acuerdo Único CR (act. `15-jul-2025`) para el tope `80%`, la regla de `15 primeros días`, el disparador `PAC 30%` y la suspensión automática del reloj de prórroga permanece marcada como **`[PENDIENTE VERIFICACIÓN 2025]`**.
 
 ### 1.2 Contratación Estatal, Supervisión, Interventoría y Liquidación
 
@@ -142,7 +142,7 @@ A la fecha de corte (`2026-12-28`), el plazo transitorio de migración hacia la 
   2. Imposibilidad sobreviniente de ejecutar un componente o meta específica (p. ej., **negativa definitiva de permiso ambiental/sustracción de reserva por CAR/MADS** — numeral 2.1).
   3. Renuncia motivada de fuentes de cofinanciación o reducción presupuestal debidamente soportada.
   4. Rendimientos financieros o economías de ejecución que deban reintegrarse.
-- **Prórroga:** Solicitable **antes** de vencerse el plazo de 6 meses, hasta por **`12 meses` adicionales** (decisión en `30 d.cal.`, cargue en `10 d.h.`). Durante el trámite se **suspende** el conteo del reloj; si se rechaza, se **reanuda** el saldo restante.
+- **Prórroga:** Solicitable **antes** de vencerse el plazo de 6 meses, hasta por **`12 meses` adicionales** (decisión en `30 d.cal.`, cargue en `10 d.h.`). Durante el trámite se **suspende** el conteo del reloj; si se rechaza, se **reanuda** el saldo restante `[PENDIENTE VERIFICACIÓN 2025]`.
 
 ### 4.3 Topes Fiscales, Garantías y Disparadores de Control (SGR + Contratación)
 
@@ -317,13 +317,13 @@ El archivo exportado (`.csv` o `.xlsx`) debe respetar **exactamente** estas **22
 
 | Norma / Cita en Borrador v1 | Estado | Corrección Aplicada en v2 |
 | :--- | :---: | :--- |
-| Dec. 1082/15 Arts. `2.2.4.1.1.5.4`, `2.2.4.1.1.4.13`, `2.2.4.1.2.2.27`, `2.2.4.1.2.4.2` | **Derogado** (Art. 3.1.1 Dec. 1821/20) | Reemplazados por **Dec. 1821/20**: Arts. `1.2.1.2.8`, `1.2.1.2.12`, `1.2.1.2.14`, `1.2.1.2.22`, `1.2.1.2.24`, `1.2.1.2.30`, `2.1.1.5.2`, `2.1.1.7.1`, `2.1.1.7.3`, `2.1.1.8.5`. |
+| Dec. 1082/15 Arts. `2.2.4.1.1.5.4`, `2.2.4.1.1.4.13`, `2.2.4.1.1.6.1`, `2.2.4.1.2.2.27`, `2.2.4.1.2.4.2` | **Derogado** (Art. 3.1.1 Dec. 1821/20) | Reemplazados por **Dec. 1821/20**: Arts. `1.2.1.2.8`, `1.2.1.2.12`, `1.2.1.2.14`, `1.2.1.2.22`, `1.2.1.2.24`, `1.2.1.2.30`, `2.1.1.5.2`, `2.1.1.7.1`, `2.1.1.7.3`, `2.1.1.8.5`. |
 | Dec. 1082/15 Cap. 3 y 4 (`2.2.4.3.*`, `2.2.4.4.*`) | **Derogado** (Art. 3.2.1 Dec. 1821/20) | Excluidos como cita primaria. |
 | Dec. 1082/15 Art. `2.2.4.2.2.2.1` (reporte 15 días) | **Cita errónea** | Corregido a **Dec. 1082/15 Arts. `2.2.4.2.1.4` y `2.2.4.2.4.1 Par.`** |
 | Dec. 1510/13 `"Art. 117"` (RC Extracontractual) | **Compilado / Legacy** | Corregido a **Dec. 1082/15 Arts. `2.2.1.2.3.1.8` y `2.2.1.2.3.1.17`** |
 | Ley 2056/20 `"Art. 201"` (sanción/control) | **Transitorio** | Reemplazado por **Ley 2056/20 Arts. `174` (inc. lit. b y d — PAC >30%), `176 lit. a` y `178 lit. a`**. |
 | `GESPROY / SMSCE / SUIFP-SGR` como nombres actuales | **Legacy** | Actualizados a **`SSEC`** y **`PIIP`** (transición vencida `30-jun-2026`, Dec. 1607/2024). |
-| Acuerdo Único CR Arts. `4.2.3`, `4.2.4`, `4.4.3` | **Verificación pendiente** | Marcados `[PENDIENTE VERIFICACIÓN 2025]` hasta cotejo literal con el texto actualizado al `15-jul-2025`. |
+| Acuerdo Único CR Arts. `4.2.3`, `4.2.4`, `4.4.3`, `4.5.2.7` (suspensión) y reglas `80%`, `15 primeros días`, `PAC 30%` | **Verificación pendiente** | Marcados `[PENDIENTE VERIFICACIÓN 2025]` hasta cotejo literal con el texto actualizado al `15-jul-2025`. |
 | Zona muerta `TCPI` en `(1.00, 1.05]` | **Corregido** | Cerrado en `<= 1.05` Verde / `1.05–1.15` Amarillo / `> 1.15` Rojo + `strict_mode` opcional. |
 | Tabla 7-1 PMBOK (español) p. 267 | **Errata editorial** | Fijada prioridad de texto principal Sec. 7.4.2.2 (`CPI = EV/AC`, `SPI = EV/PV`). |
 

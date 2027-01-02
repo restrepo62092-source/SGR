@@ -76,6 +76,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   INTERVENTOR: 'Interventor Externo',
   SUPERVISOR: 'Supervisor Entidad',
   APOYO_SUPERVISION: 'Apoyo a la Supervisión',
+  AUDITOR_EXTERNO: 'Auditor Externo',
 };
 
 export const ROLE_SHORT_DESC: Record<Role, string> = {
@@ -83,6 +84,7 @@ export const ROLE_SHORT_DESC: Record<Role, string> = {
   INTERVENTOR: 'Emite conceptos vinculantes que bloquean pagos y otrosíes.',
   SUPERVISOR: 'Emite conceptos de supervisión, edita datos técnicos y formaliza órdenes.',
   APOYO_SUPERVISION: 'Solo consulta y registra notas en observaciones. Sin firma ni bloqueos.',
+  AUDITOR_EXTERNO: 'Solo lectura de portafolio, reportes y cadena de auditoría. Sin edición.',
 };
 
 export const STAGE_LABELS: Record<ProjectStage, string> = {

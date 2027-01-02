@@ -1,219 +1,162 @@
+import { getCurrentIdToken } from './firebase';
 import type {
-  AuditLogEntry,
-  ChatMessage,
-  ComplianceFlags,
-  EvmMetrics,
   Project,
   ProjectStage,
-  Role,
+  RagCitation,
+  RagSearchResult,
+  SmmlvVigencia,
+  SsecImportReport,
   SystemConfig,
-} from '../shared/types.ts';
-import { ROLE_LABELS } from './format.ts';
+  TransitionValidationResult,
+} from '../shared/types';
 
-export interface ProjectEvaluation {
-  project: Project;
-  evm: EvmMetrics;
-  compliance: ComplianceFlags;
-}
-
-export interface StateResponse {
-  config: SystemConfig;
-  projects: Project[];
-  auditLog: AuditLogEntry[];
-  evaluations: Record<string, ProjectEvaluation>;
-}
-
-export class ApiError extends Error {
-  status: number;
-  reasons?: string[];
-  auditLog?: AuditLogEntry[];
-
-  constructor(message: string, status: number, reasons?: string[], auditLog?: AuditLogEntry[]) {
-    super(message);
-    this.name = 'ApiError';
-    this.status = status;
-    this.reasons = reasons;
-    this.auditLog = auditLog;
+async function authHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
+  const token = await getCurrentIdToken();
+  if (!token) {
+    throw new Error('No hay sesión autenticada activa.');
   }
-}
-
-function buildHeaders(role: Role, extra?: Record<string, string>): Record<string, string> {
   return {
-    'x-sgr-role': role,
-    'x-sgr-user': ROLE_LABELS[role],
-    ...(extra ?? {}),
+    Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/json',
+    ...extra,
   };
 }
 
-async function requestJson<T>(
-  url: string,
-  role: Role,
-  options?: RequestInit,
-): Promise<T> {
-  const res = await fetch(url, {
-    ...options,
-    headers: buildHeaders(
-      role,
-      options?.body ? { 'Content-Type': 'application/json', ...(options.headers as Record<string, string>) } : (options?.headers as Record<string, string>),
-    ),
-  });
-
-  const data = (await res.json().catch(() => ({}))) as {
-    error?: string;
-    reasons?: string[];
-    auditLog?: AuditLogEntry[];
-  };
-
-  if (!res.ok) {
-    throw new ApiError(
-      data.error || `Error HTTP ${res.status} al comunicarse con el servidor.`,
-      res.status,
-      data.reasons,
-      data.auditLog,
-    );
+async function handleJsonResponse<T>(resp: Response): Promise<T> {
+  const text = await resp.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
   }
-
+  if (!resp.ok) {
+    const errMsg =
+      data && typeof data === 'object' && 'error' in data && typeof (data as { error: unknown }).error === 'string'
+        ? (data as { error: string }).error
+        : `Error HTTP ${resp.status}`;
+    throw new Error(errMsg);
+  }
   return data as T;
 }
 
-export function fetchState(role: Role): Promise<StateResponse> {
-  return requestJson<StateResponse>('/api/state', role);
-}
-
-export function patchProject(
-  projectId: string,
-  role: Role,
-  patch: Record<string, unknown>,
-): Promise<ProjectEvaluation & { auditLog: AuditLogEntry[] }> {
-  return requestJson(`/api/projects/${encodeURIComponent(projectId)}`, role, {
-    method: 'PATCH',
-    body: JSON.stringify(patch),
-  });
-}
-
-export function submitConcepto(
-  projectId: string,
-  role: Role,
-  payload: { decision: 'FAVORABLE' | 'DESFAVORABLE'; motivo: string; soporte_ref: string },
-): Promise<ProjectEvaluation & { auditLog: AuditLogEntry[] }> {
-  return requestJson(`/api/projects/${encodeURIComponent(projectId)}/concepto`, role, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}
-
-export function submitOrdenVerbal(
-  projectId: string,
-  role: Role,
-  payload: { fecha_instruccion: string; descripcion: string; justificacion_excepcion: string },
-): Promise<ProjectEvaluation & { auditLog: AuditLogEntry[] }> {
-  return requestJson(`/api/projects/${encodeURIComponent(projectId)}/orden-verbal`, role, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}
-
-export function runProjectAction(
-  projectId: string,
-  role: Role,
-  payload: { action: 'APROBAR_PAGO' | 'SUSCRIBIR_OTROSI' | 'PAGAR_FIFO'; paymentId?: string },
-): Promise<ProjectEvaluation & { message: string; auditLog: AuditLogEntry[] }> {
-  return requestJson(`/api/projects/${encodeURIComponent(projectId)}/action`, role, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}
-
-export function transitionProjectStage(
-  projectId: string,
-  role: Role,
-  nextStage: ProjectStage,
-): Promise<ProjectEvaluation & { auditLog: AuditLogEntry[] }> {
-  return requestJson(`/api/projects/${encodeURIComponent(projectId)}/transition`, role, {
-    method: 'POST',
-    body: JSON.stringify({ nextStage }),
-  });
-}
-
-export function patchConfig(
-  role: Role,
-  patch: Partial<SystemConfig>,
-): Promise<{
-  config: SystemConfig;
-  evaluations: Record<string, ProjectEvaluation>;
-  auditLog: AuditLogEntry[];
-}> {
-  return requestJson('/api/config', role, {
-    method: 'PATCH',
-    body: JSON.stringify(patch),
-  });
-}
-
-export function testAuditDelete(role: Role): Promise<unknown> {
-  return requestJson('/api/audit', role, {
-    method: 'DELETE',
-  });
-}
-
-export function resetSeedData(role: Role): Promise<StateResponse> {
-  return requestJson<StateResponse>('/api/reset', role, {
-    method: 'POST',
-  });
-}
-
-export function importSsecFile(
-  role: Role,
-  payload: { format: 'csv'; text: string } | { format: 'xlsx'; base64: string },
-): Promise<{
-  updatedCount: number;
-  unmatched: string[];
+export interface RagStatusPayload {
+  ready: boolean;
+  indexedDocs: number;
+  indexedChunks: number;
+  normativeVersion: string;
+  indexedAt: string | null;
+  embeddingAvailable: boolean;
   warnings: string[];
+  cutoff_date: string;
+  disclaimer: string;
+}
+
+export async function fetchRagStatus(): Promise<RagStatusPayload> {
+  const headers = await authHeaders();
+  const resp = await fetch('/api/rag/status', { headers });
+  return handleJsonResponse<RagStatusPayload>(resp);
+}
+
+export async function triggerRagReindex(input?: {
+  force?: boolean;
+  normativeVersion?: string;
+}): Promise<RagStatusPayload> {
+  const headers = await authHeaders();
+  const resp = await fetch('/api/rag/reindex', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(input ?? { force: true }),
+  });
+  return handleJsonResponse<RagStatusPayload>(resp);
+}
+
+export async function searchNormativeRag(query: string, topK = 6): Promise<RagSearchResult> {
+  const headers = await authHeaders();
+  const resp = await fetch('/api/rag/search', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ query, topK }),
+  });
+  return handleJsonResponse<RagSearchResult>(resp);
+}
+
+export interface AssistantApiResult {
+  answer: string;
+  citations: RagCitation[];
+  retrievalMode: 'HYBRID_EMBEDDING' | 'LEXICAL_FALLBACK';
+  disclaimer: string;
+  normativeVersion: string;
+  cutoffDate: string;
+}
+
+export async function askNormativeAssistant(input: {
+  question: string;
+  projectSnapshot?: Record<string, unknown> | null;
+  strictMode?: boolean;
+}): Promise<AssistantApiResult> {
+  const headers = await authHeaders();
+  const resp = await fetch('/api/assistant', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(input),
+  });
+  return handleJsonResponse<AssistantApiResult>(resp);
+}
+
+export async function validateTransitionServer(input: {
+  project: Project;
+  targetStage: ProjectStage;
+  config: SystemConfig;
+  smmlvVigencias: SmmlvVigencia[];
+}): Promise<TransitionValidationResult & { validatedByRole: string; validatedAt: string }> {
+  const headers = await authHeaders();
+  const resp = await fetch('/api/transitions/validate', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(input),
+  });
+  return handleJsonResponse<TransitionValidationResult & { validatedByRole: string; validatedAt: string }>(
+    resp,
+  );
+}
+
+export async function downloadSsecExport(input: {
+  format: 'csv' | 'xlsx';
   projects: Project[];
-  evaluations: Record<string, ProjectEvaluation>;
-  auditLog: AuditLogEntry[];
-}> {
-  return requestJson('/api/import', role, {
+  config: SystemConfig;
+  smmlvVigencias: SmmlvVigencia[];
+}): Promise<{ blob: Blob; filename: string }> {
+  const headers = await authHeaders();
+  const resp = await fetch('/api/export/ssec', {
     method: 'POST',
-    body: JSON.stringify(payload),
+    headers,
+    body: JSON.stringify(input),
   });
-}
-
-export async function downloadSsecExport(
-  role: Role,
-  format: 'csv' | 'xlsx',
-): Promise<string> {
-  const res = await fetch(`/api/export?format=${format}`, {
-    headers: buildHeaders(role),
-  });
-  if (!res.ok) {
-    const err = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new ApiError(err.error || `Error HTTP ${res.status} al exportar.`, res.status);
+  if (!resp.ok) {
+    await handleJsonResponse(resp);
   }
-  const disposition = res.headers.get('content-disposition') ?? '';
-  const match = disposition.match(/filename="([^"]+)"/);
-  const filename = match?.[1] ?? `corte_mensual_ssec.${format}`;
-  const blob = await res.blob();
-  const objectUrl = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = objectUrl;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-  return filename;
+  const blob = await resp.blob();
+  const filename =
+    input.format === 'xlsx'
+      ? 'corte_mensual_ssec_gesproy.xlsx'
+      : 'corte_mensual_ssec_gesproy.csv';
+  return { blob, filename };
 }
 
-export function askAssistant(
-  role: Role,
-  payload: {
-    question: string;
-    projectId?: string;
-    history: Array<Pick<ChatMessage, 'role' | 'content'>>;
-  },
-): Promise<{ answer: string }> {
-  return requestJson<{ answer: string }>('/api/assistant', role, {
+export async function uploadSsecImport(input: {
+  format: 'csv' | 'xlsx';
+  text?: string;
+  base64?: string;
+  existingProjects: Project[];
+  config: SystemConfig;
+  smmlvVigencias: SmmlvVigencia[];
+}): Promise<{ projects: Project[]; report: SsecImportReport }> {
+  const headers = await authHeaders();
+  const resp = await fetch('/api/import/ssec', {
     method: 'POST',
-    body: JSON.stringify(payload),
+    headers,
+    body: JSON.stringify(input),
   });
+  return handleJsonResponse<{ projects: Project[]; report: SsecImportReport }>(resp);
 }

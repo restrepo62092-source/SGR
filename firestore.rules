@@ -1,0 +1,342 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email == 'restrepo62092@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function hasActiveUserDoc() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true;
+    }
+
+    function userRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isActiveMember() {
+      return isAdmin() || hasActiveUserDoc();
+    }
+
+    function hasRole(allowedRoles) {
+      return isAdmin() || (hasActiveUserDoc() && userRole() in allowedRoles);
+    }
+
+    function isValidId(id, minLen, maxLen) {
+      return id is string
+        && id.size() >= minLen
+        && id.size() <= maxLen
+        && id.matches('^[A-Za-z0-9_.-]+$');
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 3
+        && email.size() <= 160
+        && email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isValidHash(h) {
+      return h is string && h.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidPrevHash(h) {
+      return h is string && (h == 'GENESIS' || h.matches('^[a-f0-9]{64}$'));
+    }
+
+    function isValidRole(r) {
+      return r in ['ORDENADOR_GASTO', 'SUPERVISOR', 'INTERVENTOR', 'APOYO_SUPERVISION', 'AUDITOR_EXTERNO'];
+    }
+
+    function isValidStage(s) {
+      return s in ['FORMULACION', 'VIABILIZACION', 'APROBACION', 'EJECUCION', 'CIERRE', 'LIBERADO_PARCIAL', 'LIBERADO_TOTAL', 'CERRADO_SIN_TERMINACION'];
+    }
+
+    function isValidUserCreate(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && isValidEmail(data.email)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && isValidRole(data.role)
+        && data.active is bool
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidProjectCreate(data, projectId) {
+      return data.keys().hasAll([
+          'id', 'codigo_bpin', 'nombre_proyecto', 'entidad_ejecutora', 'stage',
+          'bac_cop', 'ac_devengado_cop', 'ac_anticipo_cop', 'pct_planificado',
+          'pct_fisico_real', 'mes_corte', 'updatedBy', 'updatedAt', 'createdAt'
+        ])
+        && isValidId(projectId, 2, 80)
+        && data.id == projectId
+        && data.codigo_bpin is string && data.codigo_bpin.size() >= 5 && data.codigo_bpin.size() <= 32
+        && data.nombre_proyecto is string && data.nombre_proyecto.size() >= 3 && data.nombre_proyecto.size() <= 240
+        && data.entidad_ejecutora is string && data.entidad_ejecutora.size() >= 2 && data.entidad_ejecutora.size() <= 180
+        && isValidStage(data.stage)
+        && data.bac_cop is number && data.bac_cop >= 0
+        && data.ac_devengado_cop is number && data.ac_devengado_cop >= 0
+        && data.ac_anticipo_cop is number && data.ac_anticipo_cop >= 0
+        && data.pct_planificado is number && data.pct_planificado >= 0 && data.pct_planificado <= 100
+        && data.pct_fisico_real is number && data.pct_fisico_real >= 0 && data.pct_fisico_real <= 100
+        && data.mes_corte is string && data.mes_corte.size() >= 4 && data.mes_corte.size() <= 20
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
+        && data.updatedAt == request.time
+        && data.createdAt == request.time;
+    }
+
+    function isValidProjectUpdate(newData, oldData) {
+      return newData.id == oldData.id
+        && newData.codigo_bpin == oldData.codigo_bpin
+        && newData.createdAt == oldData.createdAt
+        && newData.nombre_proyecto is string && newData.nombre_proyecto.size() >= 3 && newData.nombre_proyecto.size() <= 240
+        && newData.entidad_ejecutora is string && newData.entidad_ejecutora.size() >= 2 && newData.entidad_ejecutora.size() <= 180
+        && isValidStage(newData.stage)
+        && newData.bac_cop is number && newData.bac_cop >= 0
+        && newData.ac_devengado_cop is number && newData.ac_devengado_cop >= 0
+        && newData.ac_anticipo_cop is number && newData.ac_anticipo_cop >= 0
+        && newData.pct_planificado is number && newData.pct_planificado >= 0 && newData.pct_planificado <= 100
+        && newData.pct_fisico_real is number && newData.pct_fisico_real >= 0 && newData.pct_fisico_real <= 100
+        && newData.updatedBy is string && newData.updatedBy.size() >= 1 && newData.updatedBy.size() <= 160
+        && newData.updatedAt == request.time;
+    }
+
+    function isValidContractCreate(data, contractId) {
+      return data.keys().hasAll([
+          'id', 'projectId', 'numero_contrato', 'contratista', 'objeto',
+          'valor_inicial_cop', 'anio_suscripcion', 'anticipo_solicitado_cop',
+          'anticipo_amortizado_cop', 'rce_vigente', 'estado', 'createdBy',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(contractId, 2, 80)
+        && data.id == contractId
+        && isValidId(data.projectId, 2, 80)
+        && data.numero_contrato is string && data.numero_contrato.size() >= 2 && data.numero_contrato.size() <= 64
+        && data.contratista is string && data.contratista.size() >= 2 && data.contratista.size() <= 160
+        && data.objeto is string && data.objeto.size() >= 3 && data.objeto.size() <= 300
+        && data.valor_inicial_cop is number && data.valor_inicial_cop >= 1
+        && data.anio_suscripcion is number && data.anio_suscripcion >= 2015 && data.anio_suscripcion <= 2040
+        && data.anticipo_solicitado_cop is number && data.anticipo_solicitado_cop >= 0
+        && data.anticipo_amortizado_cop is number && data.anticipo_amortizado_cop >= 0
+        && data.rce_vigente is bool
+        && data.estado in ['BORRADOR', 'PERFECCIONADO', 'EN_EJECUCION', 'SUSPENDIDO', 'LIQUIDADO']
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 160
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAdditionCreate(data, additionId) {
+      return data.keys().hasAll([
+          'id', 'contractId', 'projectId', 'numero_adicion', 'fecha_suscripcion',
+          'anio_suscripcion', 'valor_cop', 'smmlv_aplicado', 'valor_smmlv',
+          'justificacion', 'createdBy', 'createdAt'
+        ])
+        && isValidId(additionId, 2, 80)
+        && data.id == additionId
+        && isValidId(data.contractId, 2, 80)
+        && isValidId(data.projectId, 2, 80)
+        && data.numero_adicion is string && data.numero_adicion.size() >= 1 && data.numero_adicion.size() <= 40
+        && data.fecha_suscripcion is string && data.fecha_suscripcion.size() >= 8 && data.fecha_suscripcion.size() <= 32
+        && data.anio_suscripcion is number && data.anio_suscripcion >= 2015 && data.anio_suscripcion <= 2040
+        && data.valor_cop is number && data.valor_cop >= 1
+        && data.smmlv_aplicado is number && data.smmlv_aplicado >= 100000
+        && data.valor_smmlv is number && data.valor_smmlv >= 0
+        && data.justificacion is string && data.justificacion.size() >= 3 && data.justificacion.size() <= 400
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 160
+        && data.createdAt == request.time;
+    }
+
+    function isValidSmmlv(data) {
+      return data.keys().hasAll(['year', 'valor_cop', 'decreto_referencia', 'vigente', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['year', 'valor_cop', 'decreto_referencia', 'vigente', 'updatedBy', 'updatedAt'])
+        && data.year is number && data.year >= 2015 && data.year <= 2040
+        && data.valor_cop is number && data.valor_cop >= 100000
+        && data.decreto_referencia is string && data.decreto_referencia.size() >= 2 && data.decreto_referencia.size() <= 120
+        && data.vigente is bool
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAuditCreate(data, entryId) {
+      return data.keys().hasAll([
+          'id', 'timestamp', 'actorUid', 'actorEmail', 'actorRole', 'action',
+          'entityType', 'entityId', 'summary', 'prev_hash', 'entry_hash', 'createdAt'
+        ])
+        && isValidId(entryId, 2, 80)
+        && data.id == entryId
+        && data.timestamp is string && data.timestamp.size() >= 10 && data.timestamp.size() <= 40
+        && data.actorUid == request.auth.uid
+        && isValidEmail(data.actorEmail)
+        && isValidRole(data.actorRole)
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 80
+        && data.entityType is string && data.entityType.size() >= 2 && data.entityType.size() <= 40
+        && data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 80
+        && data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 400
+        && isValidPrevHash(data.prev_hash)
+        && isValidHash(data.entry_hash)
+        && data.createdAt == request.time;
+    }
+
+    function isValidSystemConfig(data) {
+      return data.keys().hasAll([
+          'strict_mode', 'tcpi_verde_max', 'tcpi_amarillo_max', 'dias_corte_ssec',
+          'tipo_dias_ssec', 'umbral_pac_pct', 'normative_version', 'updatedBy', 'updatedAt'
+        ])
+        && data.strict_mode is bool
+        && data.tcpi_verde_max is number && data.tcpi_verde_max >= 0.5 && data.tcpi_verde_max <= 2.0
+        && data.tcpi_amarillo_max is number && data.tcpi_amarillo_max >= 0.5 && data.tcpi_amarillo_max <= 2.5
+        && data.dias_corte_ssec is number && data.dias_corte_ssec >= 1 && data.dias_corte_ssec <= 28
+        && data.tipo_dias_ssec in ['CALENDARIO', 'HABIL']
+        && data.umbral_pac_pct is number && data.umbral_pac_pct >= 1 && data.umbral_pac_pct <= 100
+        && data.normative_version is string && data.normative_version.size() >= 2 && data.normative_version.size() <= 64
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
+        && data.updatedAt == request.time;
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Startup connection probe
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // Admin allowlist
+    match /admins/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasAll(['uid', 'email', 'grantedBy', 'grantedAt'])
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'grantedBy', 'grantedAt'])
+        && request.resource.data.uid == uid
+        && isValidEmail(request.resource.data.email)
+        && request.resource.data.grantedBy == request.auth.uid
+        && request.resource.data.grantedAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && uid != request.auth.uid;
+    }
+
+    // User RBAC profiles
+    match /users/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && isValidUserCreate(request.resource.data, uid)
+        && request.resource.data.email == request.auth.token.email
+        && (
+          (isBootstrapAdmin() && request.resource.data.role == 'ORDENADOR_GASTO' && request.resource.data.active == true)
+          || (!isBootstrapAdmin() && request.resource.data.role == 'AUDITOR_EXTERNO' && request.resource.data.active == true)
+        );
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'role', 'active', 'updatedAt'])
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.createdAt == resource.data.createdAt
+        && isValidRole(request.resource.data.role)
+        && request.resource.data.active is bool
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isAdmin() && uid != request.auth.uid;
+    }
+
+    // Guarded bootstrap sentinel
+    match /meta/{docId} {
+      allow get: if isSignedIn();
+      allow create: if isAdmin()
+        && docId == 'bootstrap'
+        && request.resource.data.keys().hasAll(['seeded', 'version', 'seededBy', 'seededAt'])
+        && request.resource.data.keys().hasOnly(['seeded', 'version', 'seededBy', 'seededAt'])
+        && request.resource.data.seeded == true
+        && request.resource.data.seededAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // SGR Investment Projects
+    match /projects/{projectId} {
+      allow get, list: if isActiveMember();
+      allow create: if hasRole(['ORDENADOR_GASTO']) && isValidProjectCreate(request.resource.data, projectId);
+      allow update: if hasRole(['ORDENADOR_GASTO', 'SUPERVISOR', 'INTERVENTOR', 'APOYO_SUPERVISION'])
+        && isValidProjectUpdate(request.resource.data, resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Project Contracts (for per-contract 50% advance cap)
+    match /contracts/{contractId} {
+      allow get, list: if isActiveMember();
+      allow create: if hasRole(['ORDENADOR_GASTO', 'SUPERVISOR', 'INTERVENTOR'])
+        && isValidContractCreate(request.resource.data, contractId);
+      allow update: if hasRole(['ORDENADOR_GASTO', 'SUPERVISOR', 'INTERVENTOR'])
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.projectId == resource.data.projectId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    // Contract Additions (for SMMLV-indexed 50% cap)
+    match /contract_additions/{additionId} {
+      allow get, list: if isActiveMember();
+      allow create: if hasRole(['ORDENADOR_GASTO'])
+        && isValidAdditionCreate(request.resource.data, additionId);
+      allow update, delete: if false;
+    }
+
+    // SMMLV annual reference table
+    match /smmlv_vigencias/{year} {
+      allow get, list: if isActiveMember();
+      allow create, update: if isAdmin() && isValidSmmlv(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Immutable SHA-256 hash-chained audit trail
+    match /audit_log/{entryId} {
+      allow get, list: if hasRole(['ORDENADOR_GASTO', 'SUPERVISOR', 'INTERVENTOR', 'AUDITOR_EXTERNO']);
+      allow create: if isActiveMember() && isValidAuditCreate(request.resource.data, entryId);
+      allow update, delete: if false;
+    }
+
+    // System parameters
+    match /system_config/{configId} {
+      allow get, list: if isActiveMember();
+      allow create, update: if configId == 'active'
+        && hasRole(['ORDENADOR_GASTO'])
+        && isValidSystemConfig(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Normative versions & RAG chunks
+    match /normative_versions/{versionId} {
+      allow get, list: if isActiveMember();
+      allow create, update: if isAdmin()
+        && isValidId(versionId, 2, 64)
+        && request.resource.data.id == versionId;
+      allow delete: if isAdmin();
+    }
+
+    match /normative_chunks/{chunkId} {
+      allow get, list: if isActiveMember();
+      allow create, update: if isAdmin()
+        && isValidId(chunkId, 2, 80)
+        && request.resource.data.id == chunkId;
+      allow delete: if isAdmin();
+    }
+  }
+}

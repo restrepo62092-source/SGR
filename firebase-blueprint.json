@@ -1,0 +1,159 @@
+{
+  "databaseId": "ai-studio-sgr-1e7af238-13d4-42b7-a95d-5a60d38d75c1",
+  "collections": {
+    "admins": {
+      "path": "/admins/{uid}",
+      "fields": {
+        "uid": { "type": "string", "required": true, "immutable": true, "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "required": true, "immutable": true, "minLength": 3, "maxLength": 160, "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$" },
+        "grantedBy": { "type": "string", "required": true, "immutable": true, "minLength": 1, "maxLength": 128 },
+        "grantedAt": { "type": "timestamp", "required": true, "immutable": true }
+      }
+    },
+    "users": {
+      "path": "/users/{uid}",
+      "fields": {
+        "uid": { "type": "string", "required": true, "immutable": true, "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "required": true, "immutable": true, "minLength": 3, "maxLength": 160, "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$" },
+        "displayName": { "type": "string", "required": true, "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "required": true, "enum": ["ORDENADOR_GASTO", "SUPERVISOR", "INTERVENTOR", "APOYO_SUPERVISION", "AUDITOR_EXTERNO"] },
+        "active": { "type": "boolean", "required": true },
+        "createdAt": { "type": "timestamp", "required": true, "immutable": true },
+        "updatedAt": { "type": "timestamp", "required": true }
+      }
+    },
+    "projects": {
+      "path": "/projects/{projectId}",
+      "fields": {
+        "id": { "type": "string", "required": true, "immutable": true, "minLength": 2, "maxLength": 80, "pattern": "^[A-Za-z0-9_-]+$" },
+        "codigo_bpin": { "type": "string", "required": true, "immutable": true, "minLength": 5, "maxLength": 32, "pattern": "^[0-9A-Za-z-]+$" },
+        "nombre_proyecto": { "type": "string", "required": true, "minLength": 3, "maxLength": 240 },
+        "entidad_ejecutora": { "type": "string", "required": true, "minLength": 2, "maxLength": 180 },
+        "stage": { "type": "string", "required": true, "enum": ["FORMULACION", "VIABILIZACION", "APROBACION", "EJECUCION", "CIERRE", "LIBERADO_PARCIAL", "LIBERADO_TOTAL", "CERRADO_SIN_TERMINACION"] },
+        "bac_cop": { "type": "number", "required": true, "min": 0 },
+        "ac_devengado_cop": { "type": "number", "required": true, "min": 0 },
+        "ac_anticipo_cop": { "type": "number", "required": true, "min": 0 },
+        "pct_planificado": { "type": "number", "required": true, "min": 0, "max": 100 },
+        "pct_fisico_real": { "type": "number", "required": true, "min": 0, "max": 100 },
+        "mes_corte": { "type": "string", "required": true, "minLength": 4, "maxLength": 20 },
+        "updatedBy": { "type": "string", "required": true, "minLength": 1, "maxLength": 160 },
+        "updatedAt": { "type": "timestamp", "required": true },
+        "createdAt": { "type": "timestamp", "required": true, "immutable": true }
+      }
+    },
+    "contracts": {
+      "path": "/contracts/{contractId}",
+      "fields": {
+        "id": { "type": "string", "required": true, "immutable": true, "minLength": 2, "maxLength": 80, "pattern": "^[A-Za-z0-9_-]+$" },
+        "projectId": { "type": "string", "required": true, "immutable": true, "minLength": 2, "maxLength": 80 },
+        "numero_contrato": { "type": "string", "required": true, "minLength": 2, "maxLength": 64 },
+        "contratista": { "type": "string", "required": true, "minLength": 2, "maxLength": 160 },
+        "objeto": { "type": "string", "required": true, "minLength": 3, "maxLength": 300 },
+        "valor_inicial_cop": { "type": "number", "required": true, "min": 1 },
+        "anio_suscripcion": { "type": "number", "required": true, "min": 2015, "max": 2040 },
+        "anticipo_solicitado_cop": { "type": "number", "required": true, "min": 0 },
+        "anticipo_amortizado_cop": { "type": "number", "required": true, "min": 0 },
+        "rce_vigente": { "type": "boolean", "required": true },
+        "estado": { "type": "string", "required": true, "enum": ["BORRADOR", "PERFECCIONADO", "EN_EJECUCION", "SUSPENDIDO", "LIQUIDADO"] },
+        "createdBy": { "type": "string", "required": true, "immutable": true, "minLength": 1, "maxLength": 160 },
+        "createdAt": { "type": "timestamp", "required": true, "immutable": true },
+        "updatedAt": { "type": "timestamp", "required": true }
+      }
+    },
+    "contract_additions": {
+      "path": "/contract_additions/{additionId}",
+      "fields": {
+        "id": { "type": "string", "required": true, "immutable": true, "minLength": 2, "maxLength": 80, "pattern": "^[A-Za-z0-9_-]+$" },
+        "contractId": { "type": "string", "required": true, "immutable": true, "minLength": 2, "maxLength": 80 },
+        "projectId": { "type": "string", "required": true, "immutable": true, "minLength": 2, "maxLength": 80 },
+        "numero_adicion": { "type": "string", "required": true, "minLength": 1, "maxLength": 40 },
+        "fecha_suscripcion": { "type": "string", "required": true, "minLength": 8, "maxLength": 32 },
+        "anio_suscripcion": { "type": "number", "required": true, "min": 2015, "max": 2040 },
+        "valor_cop": { "type": "number", "required": true, "min": 1 },
+        "smmlv_aplicado": { "type": "number", "required": true, "min": 100000 },
+        "valor_smmlv": { "type": "number", "required": true, "min": 0 },
+        "justificacion": { "type": "string", "required": true, "minLength": 3, "maxLength": 400 },
+        "createdBy": { "type": "string", "required": true, "immutable": true, "minLength": 1, "maxLength": 160 },
+        "createdAt": { "type": "timestamp", "required": true, "immutable": true }
+      }
+    },
+    "smmlv_vigencias": {
+      "path": "/smmlv_vigencias/{year}",
+      "fields": {
+        "year": { "type": "number", "required": true, "immutable": true, "min": 2015, "max": 2040 },
+        "valor_cop": { "type": "number", "required": true, "min": 100000 },
+        "decreto_referencia": { "type": "string", "required": true, "minLength": 2, "maxLength": 120 },
+        "vigente": { "type": "boolean", "required": true },
+        "updatedBy": { "type": "string", "required": true, "minLength": 1, "maxLength": 160 },
+        "updatedAt": { "type": "timestamp", "required": true }
+      }
+    },
+    "audit_log": {
+      "path": "/audit_log/{entryId}",
+      "appendOnly": true,
+      "fields": {
+        "id": { "type": "string", "required": true, "immutable": true, "minLength": 2, "maxLength": 80, "pattern": "^[A-Za-z0-9_-]+$" },
+        "timestamp": { "type": "string", "required": true, "immutable": true, "minLength": 10, "maxLength": 40 },
+        "actorUid": { "type": "string", "required": true, "immutable": true, "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "required": true, "immutable": true, "minLength": 3, "maxLength": 160 },
+        "actorRole": { "type": "string", "required": true, "immutable": true, "enum": ["ORDENADOR_GASTO", "SUPERVISOR", "INTERVENTOR", "APOYO_SUPERVISION", "AUDITOR_EXTERNO"] },
+        "action": { "type": "string", "required": true, "immutable": true, "minLength": 2, "maxLength": 80 },
+        "entityType": { "type": "string", "required": true, "immutable": true, "minLength": 2, "maxLength": 40 },
+        "entityId": { "type": "string", "required": true, "immutable": true, "minLength": 1, "maxLength": 80 },
+        "summary": { "type": "string", "required": true, "immutable": true, "minLength": 2, "maxLength": 400 },
+        "prev_hash": { "type": "string", "required": true, "immutable": true, "pattern": "^(GENESIS|[a-f0-9]{64})$" },
+        "entry_hash": { "type": "string", "required": true, "immutable": true, "pattern": "^[a-f0-9]{64}$" },
+        "createdAt": { "type": "timestamp", "required": true, "immutable": true }
+      }
+    },
+    "system_config": {
+      "path": "/system_config/{configId}",
+      "fields": {
+        "strict_mode": { "type": "boolean", "required": true },
+        "tcpi_verde_max": { "type": "number", "required": true, "min": 0.5, "max": 2.0 },
+        "tcpi_amarillo_max": { "type": "number", "required": true, "min": 0.5, "max": 2.5 },
+        "dias_corte_ssec": { "type": "number", "required": true, "min": 1, "max": 28 },
+        "tipo_dias_ssec": { "type": "string", "required": true, "enum": ["CALENDARIO", "HABIL"] },
+        "umbral_pac_pct": { "type": "number", "required": true, "min": 1, "max": 100 },
+        "normative_version": { "type": "string", "required": true, "minLength": 2, "maxLength": 64 },
+        "updatedBy": { "type": "string", "required": true, "minLength": 1, "maxLength": 160 },
+        "updatedAt": { "type": "timestamp", "required": true }
+      }
+    },
+    "normative_versions": {
+      "path": "/normative_versions/{versionId}",
+      "fields": {
+        "id": { "type": "string", "required": true, "immutable": true, "minLength": 2, "maxLength": 64, "pattern": "^[A-Za-z0-9_.-]+$" },
+        "label": { "type": "string", "required": true, "minLength": 3, "maxLength": 140 },
+        "effective_date": { "type": "string", "required": true, "minLength": 8, "maxLength": 32 },
+        "cutoff_date": { "type": "string", "required": true, "minLength": 8, "maxLength": 32 },
+        "status": { "type": "string", "required": true, "enum": ["VIGENTE", "BORRADOR", "HISTORICO"] },
+        "notes": { "type": "string", "required": true, "minLength": 1, "maxLength": 600 },
+        "updatedBy": { "type": "string", "required": true, "minLength": 1, "maxLength": 160 },
+        "createdAt": { "type": "timestamp", "required": true, "immutable": true }
+      }
+    },
+    "normative_chunks": {
+      "path": "/normative_chunks/{chunkId}",
+      "fields": {
+        "id": { "type": "string", "required": true, "immutable": true, "minLength": 2, "maxLength": 80, "pattern": "^[A-Za-z0-9_.-]+$" },
+        "version_id": { "type": "string", "required": true, "minLength": 2, "maxLength": 64 },
+        "doc": { "type": "string", "required": true, "minLength": 2, "maxLength": 180 },
+        "article": { "type": "string", "required": true, "minLength": 1, "maxLength": 120 },
+        "page": { "type": "number", "required": true, "min": 0, "max": 2000 },
+        "verbatim_quote": { "type": "string", "required": true, "minLength": 5, "maxLength": 2000 },
+        "pending_2025": { "type": "boolean", "required": true },
+        "createdAt": { "type": "timestamp", "required": true, "immutable": true }
+      }
+    },
+    "meta": {
+      "path": "/meta/{docId}",
+      "fields": {
+        "seeded": { "type": "boolean", "required": true },
+        "version": { "type": "string", "required": true, "minLength": 1, "maxLength": 40 },
+        "seededBy": { "type": "string", "required": true, "minLength": 1, "maxLength": 160 },
+        "seededAt": { "type": "timestamp", "required": true, "immutable": true }
+      }
+    }
+  }
+}

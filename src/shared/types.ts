@@ -2,7 +2,8 @@ export type Role =
   | 'SUPERVISOR'
   | 'INTERVENTOR'
   | 'APOYO_SUPERVISION'
-  | 'ORDENADOR_GASTO';
+  | 'ORDENADOR_GASTO'
+  | 'AUDITOR_EXTERNO';
 
 export type ProjectStage =
   | 'FORMULACION'
@@ -88,6 +89,76 @@ export interface PaymentChecks {
   poliza_rce_vigente: boolean;
 }
 
+export interface ContractRecord {
+  id: string;
+  project_id: string;
+  numero_contrato: string;
+  contratista: string;
+  objeto: string;
+  anio_suscripcion: number;
+  fecha_suscripcion: string;
+  valor_inicial_cop: number;
+  valor_inicial_smmlv?: number;
+  anticipo_solicitado_cop: number;
+  anticipo_amortizado_cop?: number;
+  estado: 'ACTIVO' | 'SUSPENDIDO' | 'TERMINADO' | 'LIQUIDADO';
+  secop_url_ref?: string;
+}
+
+export interface ContractAdditionRecord {
+  id: string;
+  project_id: string;
+  contract_id: string;
+  numero_otrosi: string;
+  anio_suscripcion: number;
+  fecha_suscripcion: string;
+  valor_adicion_cop: number;
+  valor_adicion_smmlv?: number;
+  justificacion: string;
+  decreto_incorporacion_ref?: string;
+}
+
+export interface SmmlvVigencia {
+  year: number;
+  valor_cop: number;
+  decreto_referencia: string;
+  vigente: boolean;
+}
+
+export interface NormativeVersion {
+  id: string;
+  version: string;
+  titulo: string;
+  fecha_corte: string;
+  fuente_resumen: string;
+  estado: 'VIGENTE' | 'HISTORICA';
+  chunks_count: number;
+  indexado_en: string;
+  notas?: string;
+}
+
+export interface NormativeChunk {
+  id: string;
+  doc: string;
+  article: string;
+  page?: number;
+  text: string;
+  version: string;
+  cutoff_date: string;
+  pending_2025: boolean;
+  is_draft_warning?: boolean;
+}
+
+export interface UserProfile {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: Role;
+  active: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface Project {
   id: string;
   caso_semilla?: 'A' | 'B' | 'C';
@@ -111,8 +182,13 @@ export interface Project {
   fecha_firma_acto?: string;
   fecha_publicacion_acto?: string;
   fecha_viabilidad?: string;
+  fecha_viabilidad_piip?: string;
   fecha_aceptacion_ejecutor?: string;
   fecha_terminacion_contrato?: string;
+  fecha_radicacion_prorroga?: string;
+  dias_suspendidos_tramite?: number;
+  acta_recibo_final_ok?: boolean;
+  acta_liquidacion_ok?: boolean;
   leyenda_previo_concepto_dnp: boolean;
   apertura_secop_acreditada: boolean;
   prorroga_6m_en_tramite: boolean;
@@ -123,11 +199,15 @@ export interface Project {
   bienio_pct_aprobado: number; // Tope 80% / 20%
   tercer_semestre_comision_rectora_ok: boolean;
   adicion_solicitada_pct: number; // Conflictos >20% unilateral y tope 50%
-  adicion_acumulada_pct: number; // Tope 50% SGR y contractual
+  adicion_acumulada_pct: number; // Tope 50% SGR y contractual (fallback nominal)
   prorroga_solicitada_meses: number;
   vigencias_futuras_bienalidades: number; // Máx 4
   vigencias_futuras_plan_pct: number; // Máx 50%
   capitulo_independiente_sgr: boolean;
+
+  // Contratos individuales y adiciones (Ley 80/1993 Art. 40 Par.)
+  contracts?: ContractRecord[];
+  contract_additions?: ContractAdditionRecord[];
 
   // Controles de pago / jurídicos
   valor_contrato_smmlv: number;
@@ -170,6 +250,7 @@ export interface FiscalCaps {
   vigencias_futuras_plan_max_pct: number; // default 50
   dias_corte_mensual: number; // default 15
   meses_liberacion_automatica: number; // default 6
+  prorroga_liberacion_max_meses?: number; // default 12 (6 + 12 = 18)
   dias_habiles_publicacion_acto: number; // default 10
   meses_cierre_proyecto_sgr: number; // default 6
   meses_liquidacion_bilateral: number; // default 4
@@ -186,6 +267,14 @@ export interface SystemConfig {
   smmlv_cop: number;
   umbrales: EvmThresholds;
   topes: FiscalCaps;
+}
+
+export interface TcpiMarginInfo {
+  strict_mode: boolean;
+  verde_max: number;
+  amarillo_max: number;
+  margin_band_active: boolean;
+  tooltip: string;
 }
 
 export interface MetricEvaluation<T = number | string | null> {
@@ -227,7 +316,7 @@ export interface EvmMetrics {
   tcpi_bac: number | null;
   tcpi_bac_texto: string;
   tcpi_bac_semaforo: SemaforoStatus | 'NEUTRO';
-  tcpi_bac_alerta_margen: boolean; // true cuando está en (1.00, 1.05]
+  tcpi_bac_alerta_margen: boolean;
   tcpi_eac: number | null;
   tcpi_eac_texto: string;
   tcpi_eac_semaforo: SemaforoStatus | 'NEUTRO';
@@ -237,6 +326,9 @@ export interface EvmMetrics {
   delta_total_con_anticipo_pp: number;
   estado_semaforo: SemaforoStatus;
   anticipo_pct_sobre_bac: number;
+  anticipo_max_pct_contrato?: number;
+  contratos_con_exceso_anticipo?: string[];
+  anticipo_base_usada?: 'CONTRATO' | 'BAC_FALLBACK';
   alerta_anticipo_tope_50: boolean;
 }
 
@@ -278,6 +370,24 @@ export interface ComplianceFlags {
   razones_bloqueo_otrosi: string[];
   alertas: AlertItem[];
   semaforo_normativo: SemaforoStatus;
+  // Campos de trazabilidad institucional v2.1
+  adicion_total_smmlv?: number;
+  valor_inicial_smmlv?: number;
+  adicion_smmlv_pct?: number;
+  anticipo_base_usada?: 'CONTRATO' | 'BAC_FALLBACK';
+  adicion_base_usada?: 'SMMLV' | 'NOMINAL_FALLBACK';
+  prorroga_pendiente_verificacion_2025?: boolean;
+  dias_suspendidos_tramite?: number;
+  prorroga_extra_meses_aplicados?: number;
+  prorroga_total_meses_aplicados?: number;
+}
+
+export interface TransitionValidationResult {
+  allowed: boolean;
+  from: ProjectStage;
+  to: ProjectStage;
+  reasons: string[];
+  citations: string[];
 }
 
 export interface AuditLogEntry {
@@ -285,12 +395,16 @@ export interface AuditLogEntry {
   timestamp: string;
   rol: Role;
   usuario: string;
+  actorUid?: string;
+  actorEmail?: string;
   proyecto_id?: string;
   codigo_bpin?: string;
   accion: string;
   resultado: 'PERMITIDO' | 'BLOQUEADO';
   detalle: string;
   cita_legal?: string;
+  prev_hash?: string;
+  entry_hash?: string;
 }
 
 export interface SsecExportRow {
@@ -318,10 +432,66 @@ export interface SsecExportRow {
   observacion: string;
 }
 
+export interface SsecImportFieldDiff {
+  field: string;
+  before: string | number | boolean | null;
+  after: string | number | boolean | null;
+}
+
+export interface SsecImportRowDiscrepancy {
+  column: string;
+  declared: string | number | null;
+  computed: string | number | null;
+  note: string;
+}
+
+export interface SsecImportRowResult {
+  codigo_bpin: string;
+  action: 'CREATE' | 'UPDATE' | 'UNCHANGED';
+  diffs: SsecImportFieldDiff[];
+  discrepancies: SsecImportRowDiscrepancy[];
+}
+
+export interface SsecImportReport {
+  createdCount: number;
+  updatedCount: number;
+  unchangedCount: number;
+  discrepancyCount: number;
+  unmatched: string[];
+  warnings: string[];
+  errors: string[];
+  rows: SsecImportRowResult[];
+}
+
+export interface RagCitation {
+  chunk_id: string;
+  doc: string;
+  article: string;
+  page?: number;
+  verbatim_quote: string;
+  score: number;
+  version: string;
+  cutoff_date: string;
+  pending_2025: boolean;
+  is_draft_warning?: boolean;
+}
+
+export interface RagSearchResult {
+  mode: 'HYBRID_EMBEDDING' | 'LEXICAL_FALLBACK';
+  query: string;
+  version: string;
+  cutoff_date: string;
+  total_chunks: number;
+  citations: RagCitation[];
+  disclaimer: string;
+}
+
 export interface AppState {
   config: SystemConfig;
   projects: Project[];
   auditLog: AuditLogEntry[];
+  smmlvVigencias?: SmmlvVigencia[];
+  normativeVersions?: NormativeVersion[];
 }
 
 export interface ChatMessage {
@@ -330,4 +500,6 @@ export interface ChatMessage {
   content: string;
   timestamp: string;
   isError?: boolean;
+  citations?: RagCitation[];
+  retrievalMode?: 'HYBRID_EMBEDDING' | 'LEXICAL_FALLBACK';
 }

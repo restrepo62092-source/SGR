@@ -1,167 +1,161 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { GoogleGenAI } from '@google/genai';
+import { searchRag } from './rag.ts';
+import type { RagCitation, Role } from '../src/shared/types.ts';
 
-const RULES_PATH = path.resolve(process.cwd(), 'docs', 'reglas_sgr.md');
+export const NORMATIVE_CUTOFF_DATE = '2025-07-15';
+export const LOCAL_CORPUS_DISCLAIMER =
+  'Corpus local (docs/reglas_sgr.md y PDFs adjuntos). Sin sincronización en vivo con Diario Oficial ni SUIN-Juriscol.';
 
-let cachedRules: string | null = null;
-
-function loadRulesDocument(): string {
-  if (cachedRules !== null) {
-    return cachedRules;
-  }
-  try {
-    const content = fs.readFileSync(RULES_PATH, 'utf8');
-    cachedRules = content;
-    return content;
-  } catch {
-    return '';
-  }
+export interface AssistantProjectSnapshot {
+  codigo_bpin?: string;
+  nombre_proyecto?: string;
+  entidad_ejecutora?: string;
+  etapa?: string;
+  bac_cop?: number;
+  ev_cop?: number;
+  pv_cop?: number;
+  ac_devengado_obra?: number;
+  ac_anticipo_transito?: number;
+  cpi?: number | null;
+  spi?: number | null;
+  csi?: number | null;
+  tcpi_bac?: number | null;
+  tcpi_eac?: number | null;
+  vac_cop?: number | null;
+  delta_fisico_financiero?: number;
+  estado_semaforo?: string;
+  bloqueo_interventoria?: boolean;
+  alerta_pac_30?: boolean;
+  causales_bloqueo?: string[];
+  alertas_normativas?: string[];
+  observacion?: string;
 }
 
-export interface AssistantQueryInput {
+export interface AssistantResponsePayload {
+  answer: string;
+  citations: RagCitation[];
+  retrievalMode: 'HYBRID_EMBEDDING' | 'LEXICAL_FALLBACK';
+  disclaimer: string;
+  normativeVersion: string;
+  cutoffDate: string;
+}
+
+export async function runNormativeAssistant(input: {
   question: string;
-  history?: Array<{ role: 'user' | 'assistant'; content: string }>;
-  projectContext?: {
-    codigo_bpin: string;
-    nombre_proyecto: string;
-    etapa: string;
-    estado_semaforo: string;
-    cpi: string;
-    spi: string;
-    csi: string;
-    tcpi_bac: string;
-    tcpi_eac: string;
-    bloqueo_interventoria: boolean;
-    alerta_pac_30: boolean;
-    alertas_resumen: string[];
+  role: Role;
+  projectSnapshot?: AssistantProjectSnapshot | null;
+  strictMode?: boolean;
+}): Promise<AssistantResponsePayload> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    const err = new Error('El servicio de asistente normativo no tiene GEMINI_API_KEY configurada.');
+    (err as Error & { status?: number }).status = 503;
+    throw err;
+  }
+
+  const ragResult = await searchRag(input.question, 6);
+  const citations: RagCitation[] = ragResult.citations.map((c) => ({
+    chunk_id: c.chunkId,
+    doc: c.doc,
+    article: c.article ?? 'Referencia general',
+    page: c.page,
+    verbatim_quote: c.verbatim_quote,
+    score: c.score,
+    version: ragResult.normativeVersion,
+    cutoff_date: NORMATIVE_CUTOFF_DATE,
+    pending_2025: c.pending_2025,
+    is_draft_warning: c.is_draft_warning,
+  }));
+
+  const contextBlocks = citations
+    .map((c, idx) => {
+      const flags = [
+        c.pending_2025 ? 'PENDIENTE VERIFICACIÓN 2025' : '',
+        c.is_draft_warning ? 'ADVERTENCIA: BORRADOR PRELIMINAR (MGA julio 2015)' : '',
+      ]
+        .filter(Boolean)
+        .join(' | ');
+      return [
+        `[FRAGMENTO ${idx + 1}]`,
+        `Documento: ${c.doc}`,
+        `Artículo/Sección: ${c.article}`,
+        c.page != null ? `Página: ${c.page}` : '',
+        flags ? `Etiquetas: ${flags}` : '',
+        `Cita textual: "${c.verbatim_quote}"`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+    })
+    .join('\n\n');
+
+  const snapshotBlock = input.projectSnapshot
+    ? JSON.stringify(input.projectSnapshot, null, 2)
+    : 'No hay proyecto seleccionado en el contexto actual.';
+
+  const systemInstruction = [
+    'Eres el Asistente Técnico-Normativo de SGR-Control Pro (Gobernanza SGR/PGN y Valor Ganado EVM en Colombia).',
+    'Responde en español claro, preciso y riguroso para uso institucional.',
+    'REGLAS ESTRICTAS DE CITACIÓN Y VERACIDAD:',
+    '1. Basa tus afirmaciones normativas EXCLUSIVAMENTE en los fragmentos recuperados del corpus local.',
+    '2. NO cites como vigente el Decreto 1082/2015 Art. 2.2.4.1.1.6.1 (derogado por Dec. 1821/2020 Art. 3.1.1). La norma vigente para el término de 6 meses y prórroga es Dec. 1821/2020 Art. 1.2.1.2.22.',
+    '3. Si un fragmento incluye la etiqueta "PENDIENTE VERIFICACIÓN 2025", debes repetir expresamente esa salvedad.',
+    '4. Si un fragmento proviene del borrador MGA de julio de 2015, advierte que es un documento preliminar/borrador.',
+    '5. Cuando cites una regla o artículo, menciona el documento, el artículo/sección y, si existe, la página y una cita textual breve.',
+    '6. Si el corpus local no contiene evidencia suficiente para responder con certeza, dilo explícitamente sin inventar artículos.',
+    '7. En cálculos EVM, recuerda que CV, CPI, CSI, TCPI, TCPI_EAC, EAC 1–3, VAC y ETC se calculan estrictamente sobre ac_devengado_obra (excluyendo ac_anticipo_transito).',
+    `8. Rol autenticado del solicitante: ${input.role}. Modo estricto activo: ${input.strictMode ? 'SÍ' : 'NO'}.`,
+  ].join('\n');
+
+  const prompt = [
+    `PREGUNTA DEL USUARIO:\n${input.question}`,
+    `\nSNAPSHOT DEL PROYECTO ACTIVO:\n${snapshotBlock}`,
+    `\nFRAGMENTOS RECUPERADOS DEL CORPUS LOCAL (modo ${ragResult.retrievalMode}, versión ${ragResult.normativeVersion}, corte ${NORMATIVE_CUTOFF_DATE}):\n${contextBlocks || 'Sin fragmentos coincidentes.'}`,
+    '\nEstructura tu respuesta con: (1) Dictamen directo, (2) Fundamento normativo/EVM citando los fragmentos, y (3) Acción recomendada para el rol actual.',
+  ].join('\n');
+
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+
+  const interaction = await ai.interactions.create({
+    model: 'gemini-helium',
+    input: `${systemInstruction}\n\n${prompt}`,
+  });
+
+  const answer = extractTextFromInteraction(interaction);
+  if (!answer.trim()) {
+    throw new Error('El modelo no devolvió texto de respuesta.');
+  }
+
+  return {
+    answer,
+    citations,
+    retrievalMode: ragResult.retrievalMode,
+    disclaimer: LOCAL_CORPUS_DISCLAIMER,
+    normativeVersion: ragResult.normativeVersion,
+    cutoffDate: NORMATIVE_CUTOFF_DATE,
   };
 }
 
-export interface AssistantQueryResult {
-  ok: true;
-  answer: string;
-}
-
-export interface AssistantQueryError {
-  ok: false;
-  status: number;
-  message: string;
-}
-
-function buildSystemInstruction(rulesDoc: string): string {
-  return [
-    'Eres el Asistente Normativo de SGR-Control Pro, especializado en gobernanza, cumplimiento normativo y gestión por Valor Ganado (EVM) para proyectos de inversión pública del Sistema General de Regalías (SGR) y Presupuesto General de la Nación (PGN) en Colombia, con énfasis en proyectos ambientales y forestales.',
-    'REGLAS OBLIGATORIAS DE RESPUESTA:',
-    '1. Responde siempre en español ejecutivo, claro, preciso y estructurado (listas cortas o párrafos concisos), sin HTML ni código innecesario.',
-    '2. Tu ÚNICA fuente de verdad legal y de negocio es el documento /docs/reglas_sgr.md (v2.0) incluido abajo. No inventes artículos, decretos ni plazos que no estén en ese documento.',
-    '3. Cita exactamente los artículos vigentes que aparecen en /docs/reglas_sgr.md (p. ej. Decreto 1082/2015 Art. 2.2.4.1.1.6.1, Art. 2.2.4.2.1.4, Art. 2.2.1.2.3.1.17, Art. 2.2.1.2.4.2.7.4 Par. 3 Dec. 0287/2026, Art. 2.2.6.7.4, Ley 1150/2007 Arts. 13, 19 y 23, Ley 80/1993 Arts. 16 y 40, Ley 2056/2020).',
-    '4. NUNCA cites el borrador del Manual Conceptual MGA (julio 2015) como fuente legal para plazos, requisitos ni sanciones; advierte explícitamente que es solo un documento borrador conceptual.',
-    '5. Cuando menciones los artículos 4.2.3, 4.2.4 o 4.4.3 del Acuerdo Único de la Comisión Rectora del SGR (2025), márcalos SIEMPRE con la etiqueta literal [PENDIENTE VERIFICACIÓN 2025].',
-    '6. Cuando cites el EVM (CPI, SPI, CSI, EAC, ETC, VAC, TCPI), aclara que la Guía del PMBOK 6.ª edición (Secc. 7.4.2.2) es referencia técnica internacional y NO norma legal colombiana.',
-    '7. Recuerda siempre las 4 decisiones cerradas: (a) TCPI <= 1.05 Verde (alerta preventiva de margen en (1.00, 1.05]), 1.05 < TCPI <= 1.15 Amarillo, > 1.15 Rojo; (b) CV, CPI, CSI, TCPI, EAC 1-3, ETC, VAC y Δ físico-financiero se calculan estrictamente sobre ac_devengado_obra (excluyendo ac_anticipo_transito); (c) Corte mensual SSEC/GESPROY de 15 días en modo CALENDARIO por defecto (parametrizable a HABIL); (d) Plantilla fija de 22 columnas con booleanos SI/NO.',
-    '8. Si la pregunta no está cubierta por /docs/reglas_sgr.md, dilo con honestidad y evita especular.',
-    '',
-    '=== INICIO DE /docs/reglas_sgr.md (v2.0) ===',
-    rulesDoc || 'ADVERTENCIA: No se encontró el archivo /docs/reglas_sgr.md en disco.',
-    '=== FIN DE /docs/reglas_sgr.md ===',
-  ].join('\n');
-}
-
-export async function queryNormativeAssistant(
-  input: AssistantQueryInput,
-): Promise<AssistantQueryResult | AssistantQueryError> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    return {
-      ok: false,
-      status: 503,
-      message:
-        'El servicio del Asistente Normativo no está disponible en este entorno porque la credencial del servidor (GEMINI_API_KEY) no está configurada.',
-    };
+function extractTextFromInteraction(interaction: unknown): string {
+  if (!interaction || typeof interaction !== 'object') return '';
+  const obj = interaction as {
+    outputs?: Array<{ type?: string; text?: string }>;
+    output_text?: string;
+    text?: string;
+  };
+  if (typeof obj.output_text === 'string' && obj.output_text.trim()) {
+    return obj.output_text;
   }
-
-  const question = input.question.trim();
-  if (!question) {
-    return {
-      ok: false,
-      status: 400,
-      message: 'Escribe una consulta normativa antes de enviar.',
-    };
+  if (Array.isArray(obj.outputs)) {
+    const texts = obj.outputs
+      .filter((o) => o && typeof o.text === 'string')
+      .map((o) => o.text ?? '');
+    if (texts.length > 0) return texts.join('\n').trim();
   }
-  if (question.length > 2000) {
-    return {
-      ok: false,
-      status: 400,
-      message: 'La consulta excede el límite máximo de 2.000 caracteres.',
-    };
+  if (typeof obj.text === 'string') {
+    return obj.text;
   }
-
-  const rulesDoc = loadRulesDocument();
-  const systemInstruction = buildSystemInstruction(rulesDoc);
-
-  const contextBlock = input.projectContext
-    ? [
-        'CONTEXTO DEL PROYECTO ACTIVO:',
-        `- BPIN: ${input.projectContext.codigo_bpin}`,
-        `- Proyecto: ${input.projectContext.nombre_proyecto}`,
-        `- Etapa: ${input.projectContext.etapa}`,
-        `- Semáforo EVM: ${input.projectContext.estado_semaforo}`,
-        `- CPI: ${input.projectContext.cpi} | SPI: ${input.projectContext.spi} | CSI: ${input.projectContext.csi}`,
-        `- TCPI_BAC: ${input.projectContext.tcpi_bac} | TCPI_EAC: ${input.projectContext.tcpi_eac}`,
-        `- Bloqueo interventoría: ${input.projectContext.bloqueo_interventoria ? 'SI' : 'NO'}`,
-        `- Alerta PAC >30%: ${input.projectContext.alerta_pac_30 ? 'SI' : 'NO'}`,
-        input.projectContext.alertas_resumen.length > 0
-          ? `- Alertas activas:\n  * ${input.projectContext.alertas_resumen.slice(0, 8).join('\n  * ')}`
-          : '- Alertas activas: Ninguna',
-        '',
-      ].join('\n')
-    : '';
-
-  const recentHistory = (input.history ?? [])
-    .slice(-6)
-    .map((m) => `${m.role === 'user' ? 'Usuario' : 'Asistente'}: ${m.content.slice(0, 800)}`)
-    .join('\n');
-
-  const promptText = [
-    contextBlock,
-    recentHistory ? `CONVERSACIÓN RECIENTE:\n${recentHistory}\n` : '',
-    `CONSULTA ACTUAL:\n${question}`,
-  ]
-    .filter(Boolean)
-    .join('\n');
-
-  try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: { 'User-Agent': 'aistudio-build' },
-      },
-    });
-
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      system_instruction: systemInstruction,
-      input: promptText,
-      store: false,
-    });
-
-    const answer = interaction.output_text?.trim();
-    if (!answer) {
-      return {
-        ok: false,
-        status: 502,
-        message: 'El asistente no devolvió contenido legible. Intenta reformular la consulta.',
-      };
-    }
-
-    return { ok: true, answer };
-  } catch (err) {
-    const detail = err instanceof Error ? err.message : 'Error desconocido al consultar el modelo.';
-    return {
-      ok: false,
-      status: 502,
-      message: `No fue posible obtener respuesta del asistente normativo en este momento (${detail}).`,
-    };
-  }
+  return '';
 }
