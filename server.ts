@@ -53,13 +53,20 @@ const VALID_ROLES: Role[] = [
 
 function loadFirebaseConfig(): { projectId: string; firestoreDatabaseId: string } {
   const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
-  const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as {
-    projectId: string;
-    firestoreDatabaseId?: string;
-  };
+  if (fs.existsSync(cfgPath)) {
+    const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as {
+      projectId: string;
+      firestoreDatabaseId?: string;
+    };
+    return {
+      projectId: raw.projectId,
+      firestoreDatabaseId: raw.firestoreDatabaseId || '(default)',
+    };
+  }
   return {
-    projectId: raw.projectId,
-    firestoreDatabaseId: raw.firestoreDatabaseId || '(default)',
+    projectId: process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || '',
+    firestoreDatabaseId:
+      process.env.FIREBASE_DATABASE_ID || process.env.VITE_FIREBASE_DATABASE_ID || '(default)',
   };
 }
 
